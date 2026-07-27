@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+:root {
+  --background: #0a0a0f;
+  --foreground: #e2e8f0;
+  --panel: #0d1117;
+  --border: #1e293b;
+  --accent: #3b82f6;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-panel: var(--panel);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+.xterm {
+  padding: 8px;
+}
+
+[data-panel-group-direction] [data-resize-handle-state] {
+  background: var(--border);
+  transition: background 0.15s ease;
+}
+
+[data-panel-group-direction] [data-resize-handle-state="hover"],
+[data-panel-group-direction] [data-resize-handle-state="drag"] {
+  background: var(--accent);
+}
+
+.cm-editor {
+  height: 100% !important;
+}
+
+.cm-editor .cm-scroller {
+  overflow: auto;
+}
+
+/* Smooth transitions for panels */
+.transition-panel {
+  transition: width 0.2s ease, height 0.2s ease;
+}
+
+/* Drag handle */
+.drag-handle {
+  transition: background-color 0.15s ease;
+}
+.drag-handle:hover {
+  background-color: rgba(59, 130, 246, 0.3);
+}
+.drag-handle:active {
+  background-color: rgba(59, 130, 246, 0.5);
+}

@@ -1,0 +1,31 @@
+node_modules/
+.env
+.env.local
+.env.*.local
+.next/
+dist/
+build/
+__pycache__/
+*.pyc
+.venv/
+*.db
+*.sqlite3
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
+
+# App data (sessions, keys, knowledge graph)
+apps/data/
+apps/server/data/
+apps/workspace/
+
+# Test artifacts
+test-results/
+playwright-report/
+
+# Build artifacts
+*.egg-info/

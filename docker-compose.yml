@@ -1,0 +1,50 @@
+services:
+  backend:
+    build: ./apps/server
+    ports:
+      - "8001:8001"
+    environment:
+      - FORGEKIT_WORKSPACE=/app/workspace
+    volumes:
+      - forgekit-workspace:/app/workspace
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+  frontend:
+    build: ./apps/web
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+
+volumes:
+  forgekit-workspace:
+  ollama-data:
+  qdrant-data:
+  redis-data:
