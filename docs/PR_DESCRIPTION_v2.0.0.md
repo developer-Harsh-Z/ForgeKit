@@ -9,8 +9,16 @@
 
 This Pull Request elevates **ForgeKit** to **v2.0**, introducing major architectural upgrades to the multi-agent AI engine and web IDE:
 
-1. **LangGraph StateGraph Workflow**: Replaced the custom orchestrator with a formal `LangGraph` StateGraph running a 6-phase autonomous pipeline (`PM` → `Architect` → `Developer` → `Tester` → `Reviewer` → `DevOps`).
-2. **LangChain BYOK (Bring Your Own Key)**: Integrated LangChain multi-provider models (`ChatOpenAI`, `ChatAnthropic`, `ChatOllama`, Google Gemini, FreeLLMAPI) with full API key management and validation.
+1. **LangGraph StateGraph Workflow (`workflow.py` & `agents.py`)**:
+   - Replaced the custom orchestrator with a formal `LangGraph` StateGraph defining the full pipeline graph with nodes and conditional edges.
+   - `graph.ainvoke()` drives execution in `agents.py` through:  
+     `PM` → `wait_approval` → `architect` → `developer` → `tester` → `reviewer` → `devops` → `complete`
+   - Leverages LangGraph's `MemorySaver` checkpointer to persist state across turns and user approvals.
+2. **LangChain BYOK Engine (`llm.py`)**:
+   - Uses LangChain chat models (`ChatOpenAI`, `ChatAnthropic`, `ChatOllama`) instantiated dynamically via `_get_chat_model()`.
+   - Calls `model.ainvoke()` for synchronous completions and `model.astream()` for real-time streaming.
+   - Formats messages with LangChain primitives (`HumanMessage`, `SystemMessage`, `AIMessage`).
+   - FreeLLMAPI and Google Gemini fall back cleanly to raw `httpx` async calls where LangChain integrations are not required.
 3. **NetworkX Knowledge Graph**: Added NetworkX semantic graph context for real-time project dependency and decision tracking.
 4. **atoms.dev-Style UI & 61+ Playwright Tests**: Enhanced IDE layout with pop-out preview windows, dockable resizable terminal, workflow progress bar, and comprehensive E2E test coverage.
 
@@ -19,18 +27,20 @@ This Pull Request elevates **ForgeKit** to **v2.0**, introducing major architect
 ## 🌟 Key Highlights & Architectural Additions
 
 ### 1. 🔄 LangGraph StateGraph Pipeline (`apps/server/app/services/workflow.py`)
-- Re-architected multi-agent orchestration into an explicit `StateGraph` with state transitions, conditional edges, and fallback recovery.
-- Supports 6 distinct workflow phases:
+- **Graph Definition**: Explicit `StateGraph` in `workflow.py` with state transitions, conditional edges, and fallback recovery.
+- **Node Lifecycle**:
   - **PM Agent**: Interprets requirements and establishes project scope.
   - **Architect Agent**: Generates structural JSON architecture and data models.
   - **Developer Agent**: Synthesizes and edits multi-file codebases.
   - **Tester Agent**: Generates and validates E2E browser and unit tests.
   - **Reviewer Agent**: Audits diffs, checks code quality, and verifies edge cases.
   - **DevOps Agent**: Emits Docker, Docker Compose, and deployment scripts.
+- **State Checkpointing**: `MemorySaver` checkpointer ensures resilient execution across asynchronous approval gates.
 
 ### 2. 🔑 LangChain BYOK Multi-Model Integration (`apps/server/app/services/llm.py`)
-- Standardized AI interactions using LangChain (`langchain-core`, `langchain-openai`, `langchain-anthropic`, `langchain-ollama`).
-- Added robust BYOK credential storage and validation for **OpenAI**, **Anthropic**, **Google Gemini**, **Ollama**, and **FreeLLMAPI**.
+- **Unified Provider API**: Standardized AI interactions using LangChain (`langchain-core`, `langchain-openai`, `langchain-anthropic`, `langchain-ollama`).
+- **Dynamic Model Loading**: `_get_chat_model()` initializes `ChatOpenAI`, `ChatAnthropic`, or `ChatOllama` based on user BYOK credentials.
+- **Intelligent Fallbacks**: FreeLLMAPI and Google Gemini utilize raw async `httpx` fallback handlers.
 
 ### 3. 🕸️ NetworkX Knowledge Graph (`apps/server/app/memory/knowledge_graph.py`)
 - Combined **Qdrant** 768-dim vector embeddings with a **NetworkX** graph engine to track code dependencies, component relationships, and architectural decisions across sessions.
@@ -47,11 +57,11 @@ This Pull Request elevates **ForgeKit** to **v2.0**, introducing major architect
 ---
 
 ## 🏗️ Affected Components
-- [x] `apps/server/app/services/workflow.py` (LangGraph StateGraph workflow)
-- [x] `apps/server/app/services/llm.py` (LangChain BYOK multi-provider router)
-- [x] `apps/server/app/services/agents.py` (Agent system prompts & LangGraph node handlers)
+- [x] `apps/server/app/services/workflow.py` (LangGraph StateGraph workflow & MemorySaver)
+- [x] `apps/server/app/services/llm.py` (LangChain BYOK multi-provider router & httpx fallback)
+- [x] `apps/server/app/services/agents.py` (`graph.ainvoke()` node execution)
 - [x] `apps/web` (atoms.dev UI layout, pop-out preview, BYOK settings modal)
-- [x] `README.md` (Updated for v2.0 features, badges, and documentation)
+- [x] `README.md` (Updated for v2.0 features, badges, and LangGraph/LangChain deep dive)
 
 ---
 

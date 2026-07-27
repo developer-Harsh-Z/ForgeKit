@@ -22,15 +22,22 @@
 **ForgeKit** is a local-first, privacy-focused, multi-agent AI development platform (inspired by platforms like Cursor, Bolt, and atoms.dev) that runs entirely on your machine. By combining a modern web IDE with an autonomous multi-agent backend pipeline, ForgeKit allows you to take raw product requirements and turn them into fully architected, coded, tested, and verifiable full-stack applications.
 
 ### What's New in ForgeKit v2.0 🚀
-- **🔄 LangGraph StateGraph Workflow**: Re-engineered orchestration pipeline using formal LangGraph state graphs with 6 autonomous phases:  
-  `PM` → `Architect` → `Developer` → `Tester` → `Reviewer` → `DevOps`
-- **🔑 LangChain BYOK (Bring Your Own Key)**: Unified multi-model support via LangChain (`ChatOpenAI`, `ChatAnthropic`, `ChatOllama`, Google Gemini, and FreeLLMAPI). Easily manage, test, and persist API keys in the UI.
+- **🔄 LangGraph StateGraph Workflow (`workflow.py` & `agents.py`)**:
+  - **Graph Architecture**: `StateGraph` in `workflow.py` defines the complete multi-agent pipeline graph with custom nodes and conditional edges.
+  - **Execution Path**: Driven by `graph.ainvoke()` in `agents.py` through the exact lifecycle:  
+    `PM` → `wait_approval` → `architect` → `developer` → `tester` → `reviewer` → `devops` → `complete`
+  - **State Persistence**: Uses LangGraph's `MemorySaver` checkpointer to preserve workflow state across multi-turn interactions and user approval gates.
+- **🔑 LangChain BYOK Multi-Model Engine (`llm.py`)**:
+  - **Model Orchestration**: Leverages LangChain chat models (`ChatOpenAI`, `ChatAnthropic`, `ChatOllama`) instantiated dynamically via `_get_chat_model()`.
+  - **Execution & Streaming**: Calls `model.ainvoke()` for structured chat completions and `model.astream()` for low-latency real-time token streaming.
+  - **Message Formatting**: Employs formal LangChain message primitives (`HumanMessage`, `SystemMessage`, `AIMessage`).
+  - **Intelligent Fallback**: FreeLLMAPI and Google Gemini fallback cleanly to raw `httpx` async clients where dedicated LangChain integrations are not required.
 - **🕸️ NetworkX & Qdrant Knowledge Graph**: Advanced semantic memory combining **Qdrant** vector search (768-dim `nomic-embed-text`) with a **NetworkX** knowledge graph for real-time project context, dependency tracking, and architectural decisions.
 - **🎨 atoms.dev-Style UI Layout**:
   - Split-screen workspace with Chat on the left and Preview/Editor on the right.
   - **Pop-out Preview**: Detach live previews into an independent window.
   - **VS Code-like Dockable Terminal**: Resizable PTY terminal powered by xterm.js.
-  - **Live Workflow Progress Bar**: Real-time visual progress indicator across the 6-phase LangGraph pipeline.
+  - **Live Workflow Progress Bar**: Real-time visual progress indicator across the LangGraph pipeline.
 - **⚡ 56 REST & WebSocket API Endpoints**: Comprehensive FastAPI backend covering workflow orchestration, BYOK credentials, workspace file CRUD, terminal subprocesses, and knowledge graph queries.
 
 ---
