@@ -1,16 +1,18 @@
-# ForgeKit — Open-Source Multi-Agent AI Development Platform
+# ForgeKit — Open-Source Multi-Agent AI Development Platform (v2.0)
 
 <div align="center">
-  <h3>Build, architect, code, test, and deploy full-stack applications locally with autonomous AI agent collaboration.</h3>
+  <h3>Build, architect, code, test, and deploy full-stack applications locally with autonomous AI agent collaboration powered by LangGraph & LangChain.</h3>
 
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+  [![Version: 2.0](https://img.shields.io/badge/Version-v2.0.0-8A2BE2?style=flat)](https://github.com/developer-Harsh-Z/ForgeKit)
   [![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat&logo=next.js&logoColor=white)](https://nextjs.org/)
   [![React 19](https://img.shields.io/badge/React-19-61DAFB?style=flat&logo=react&logoColor=black)](https://react.dev/)
   [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
   [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
+  [![LangGraph](https://img.shields.io/badge/LangGraph-StateGraph-FF6F00?style=flat)](https://www.langchain.com/langgraph)
+  [![LangChain](https://img.shields.io/badge/LangChain-BYOK-1C3C3C?style=flat&logo=langchain&logoColor=white)](https://www.langchain.com/)
   [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind-v4-38B2AC?style=flat&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
   [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
-  [![Playwright](https://img.shields.io/badge/Tests-Playwright-2EAD33?style=flat&logo=playwright&logoColor=white)](https://playwright.dev/)
 </div>
 
 ---
@@ -19,21 +21,17 @@
 
 **ForgeKit** is a local-first, privacy-focused, multi-agent AI development platform (inspired by platforms like Cursor, Bolt, and atoms.dev) that runs entirely on your machine. By combining a modern web IDE with an autonomous multi-agent backend pipeline, ForgeKit allows you to take raw product requirements and turn them into fully architected, coded, tested, and verifiable full-stack applications.
 
-### Key Highlights
-- **🔓 Local-First & Zero Lock-In**: Connect seamlessly to **Ollama** (`tinyllama` + `nomic-embed-text`) for fast, offline, privacy-preserved tasks, or harness **FreeLLMAPI** (28+ free LLM providers providing ~4B tokens/month) with automatic routing and fallback.
-- **🤖 Autonomous Multi-Agent Pipeline**: An intelligent 6-step execution lifecycle (`Plan` → `Select` → `Execute` → `Verify` → `Route` → `Complete`) orchestrating specialized agents:
-  - **Architect Agent** — Transforms requirements into structured architectural JSON specifications.
-  - **Developer Agent** — Synthesizes clean, idiomatic code across multiple files.
-  - **Frontend Coder Agent** — Specializes in Next.js 16, React 19, TypeScript, and responsive UI layouts.
-  - **Backend Coder Agent** — Engineers robust FastAPI endpoints, data models, and database integrations.
-  - **Tester Agent** — Generates automated browser and E2E tests using Playwright and pytest.
-  - **Code Reviewer & Debugger Agents** — Autonomously audits diffs, inspects logs, diagnoses runtime errors, and applies patches.
-- **🛠️ Integrated Developer Workspace**:
-  - **CodeMirror 6 Editor**: Syntax-highlighted multi-file editor with instant file tree synchronization and write/undo events.
-  - **Full PTY Terminal**: Built-in `@xterm/xterm` terminal with dynamic resizing (`FitAddon`), command history, and slash commands (`/help`, `/clear`, `/status`).
-  - **Live Application Preview**: Interactive preview pane to verify UI changes in real-time.
-- **🧠 Semantic Memory & Knowledge Graph**: Utilizes **Qdrant** vector store (768-dimensional embeddings via `nomic-embed-text`) and **Cognee** project knowledge graphs to maintain context across sessions and extract long-term repository learnings.
-- **📚 1497+ Agent Skills Library**: Out-of-the-box compatibility with `awesome-agent-skills`, offering specialized capabilities across Anthropic, Google, Vercel, and community tools.
+### What's New in ForgeKit v2.0 🚀
+- **🔄 LangGraph StateGraph Workflow**: Re-engineered orchestration pipeline using formal LangGraph state graphs with 6 autonomous phases:  
+  `PM` → `Architect` → `Developer` → `Tester` → `Reviewer` → `DevOps`
+- **🔑 LangChain BYOK (Bring Your Own Key)**: Unified multi-model support via LangChain (`ChatOpenAI`, `ChatAnthropic`, `ChatOllama`, Google Gemini, and FreeLLMAPI). Easily manage, test, and persist API keys in the UI.
+- **🕸️ NetworkX & Qdrant Knowledge Graph**: Advanced semantic memory combining **Qdrant** vector search (768-dim `nomic-embed-text`) with a **NetworkX** knowledge graph for real-time project context, dependency tracking, and architectural decisions.
+- **🎨 atoms.dev-Style UI Layout**:
+  - Split-screen workspace with Chat on the left and Preview/Editor on the right.
+  - **Pop-out Preview**: Detach live previews into an independent window.
+  - **VS Code-like Dockable Terminal**: Resizable PTY terminal powered by xterm.js.
+  - **Live Workflow Progress Bar**: Real-time visual progress indicator across the 6-phase LangGraph pipeline.
+- **⚡ 56 REST & WebSocket API Endpoints**: Comprehensive FastAPI backend covering workflow orchestration, BYOK credentials, workspace file CRUD, terminal subprocesses, and knowledge graph queries.
 
 ---
 
@@ -49,8 +47,8 @@ forgekit/
 │   └── workspace/          # Local sandboxed workspace for generated projects
 ├── packages/
 │   └── shared/             # Shared TypeScript interfaces & utilities
-├── docs/                   # Implementation plans & development logs
-├── tests/                  # Playwright E2E & API integration test suites
+├── docs/                   # Implementation plans & release notes
+├── tests/                  # Playwright E2E & API integration test suites (61+ tests)
 └── docker-compose.yml      # Complete containerized deployment stack
 ```
 
@@ -63,9 +61,9 @@ forgekit/
 | **Terminal Engine** | xterm.js | `@xterm/xterm` + `FitAddon` with real-time PTY subprocesses |
 | **Styling & UI** | Tailwind CSS + Lucide | Tailwind CSS v4.3.3 + `lucide-react` modern iconography |
 | **Backend API** | FastAPI + Python | FastAPI v0.115+ running on Python 3.12 (`asyncio` + WebSocket) |
-| **AI Router** | Custom LLM Service | `httpx`-based router supporting FreeLLMAPI + Ollama + fallback |
-| **Vector Database** | Qdrant | 768-dim semantic memory with `nomic-embed-text` |
-| **E2E Testing** | Playwright | Full E2E browser automation and UI regression testing |
+| **Orchestration** | LangGraph + LangChain | `StateGraph` workflow engine with BYOK multi-provider support |
+| **Vector & Graph DB** | Qdrant + NetworkX | 768-dim semantic memory with NetworkX graph context |
+| **E2E Testing** | Playwright | 61+ automated E2E browser and API integration tests |
 
 ---
 
@@ -137,17 +135,17 @@ npm run dev
 
 ## 💻 Working with the IDE
 
-1. **Ask the Agents**: Type your prompt into the Chat Panel (e.g., *"Build a responsive Markdown note-taking app with dark mode and local storage"*).
-2. **Observe Autonomous Routing**: Notice ForgeKit route vague prompts first to the **Architect Agent** to generate structural specs, then to **Developer / Frontend / Backend Agents** to emit clean code.
-3. **Inspect the File Tree & Editor**: New files appear instantly in the file explorer. Open any file in the CodeMirror editor to review or manually modify the code.
-4. **Use Integrated Terminal**: Toggle the built-in terminal to run tests, install packages, or execute custom shell commands.
-5. **Preview & Verify**: Check the Preview Panel to interact with your live running application.
+1. **Configure API Keys (BYOK)**: Open the settings modal to configure your preferred LLM provider (**OpenAI**, **Anthropic**, **Google Gemini**, **Ollama**, or **FreeLLMAPI**).
+2. **Ask the Agents**: Type your prompt into the Chat Panel (e.g., *"Build a responsive Markdown note-taking app with dark mode and local storage"*).
+3. **Watch the LangGraph Pipeline**: Monitor the live 6-phase progress bar (`PM` → `Architect` → `Developer` → `Tester` → `Reviewer` → `DevOps`) as agents autonomously collaborate.
+4. **Inspect the File Tree & Editor**: New files appear instantly in the file explorer. Open any file in the CodeMirror editor to review or manually modify the code.
+5. **Use Integrated Terminal & Pop-out Preview**: Toggle the dockable terminal to execute tests or pop out the web preview into a standalone browser window.
 
 ---
 
 ## 🧪 Testing & Verification
 
-ForgeKit includes an extensive suite of automated tests covering backend API health, IDE UI components, and browser workflows.
+ForgeKit includes an extensive suite of **61+ automated Playwright tests** covering backend API health, IDE UI components, and browser workflows.
 
 ```bash
 # Run all Playwright E2E tests
@@ -166,7 +164,7 @@ npx playwright show-report
 - [x] **Phase 3: File Operations & Terminal** — Full CRUD workspace file API, real-time sync, command history, `/` commands.
 - [x] **Phase 4: Task Pipeline & Semantic Memory** — 6-step lifecycle pipeline, Qdrant vector store, Nomic 768-dim embeddings, Cognee knowledge graph extraction.
 - [x] **Phase 5: Routing & UX Polish** — Smart agent routing, live header status, session management, manual agent overrides.
-- [ ] **Phase 6: Database Persistence** — PostgreSQL storage for persistent user accounts, sessions, and project audit trails.
+- [x] **Phase 6: LangGraph & LangChain BYOK (v2.0)** — Formal LangGraph `StateGraph` pipeline, BYOK multi-provider support, NetworkX knowledge graph, atoms.dev UI layout.
 - [ ] **Phase 7: Sandbox Code Execution** — Docker-isolated execution containers for generated apps with live hot-reload preview.
 - [ ] **Phase 8: Plugin & MCP Ecosystem** — Model Context Protocol (MCP) tool integration and community skill marketplace.
 - [ ] **Phase 9: Team Collaboration** — Real-time multi-user editing, RBAC, comment threads, and direct GitHub PR integration.
