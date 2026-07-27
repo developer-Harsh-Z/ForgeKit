@@ -1,7 +1,7 @@
 """
 BYOK (Bring Your Own Key) LLM Router
-Supports: OpenAI, Anthropic, Google Gemini, Ollama (local), FreeLLM (free API)
-Uses LangChain for unified interface across all providers.
+Uses LangChain chat models for a unified interface across all providers.
+Supports: OpenAI, Anthropic, Google Gemini, Ollama (local), FreeLLM (free API).
 """
 import os
 import json
@@ -9,7 +9,8 @@ import httpx
 import logging
 from pathlib import Path
 from typing import AsyncGenerator
-from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
+
+from langchain_core.messages import HumanMessage, SystemMessage, AIMessage, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 from langchain_core.callbacks import AsyncCallbackManagerForLLMRun
 
@@ -37,6 +38,7 @@ class BYOKRouter:
         self._ollama_up = False
         self._ollama_models: list[str] = []
         self._load_keys()
+        self._chat_models: dict = {}
 
     def _load_keys(self):
         try:
@@ -52,13 +54,49 @@ class BYOKRouter:
     def set_key(self, provider: str, api_key: str):
         self._keys[provider] = api_key
         self._save_keys()
+        self._chat_models.pop(provider, None)
 
     def get_keys(self) -> dict:
         return {k: (v[:8] + "..." if len(v) > 8 else v) for k, v in self._keys.items()}
 
     def remove_key(self, provider: str):
         self._keys.pop(provider, None)
+        self._chat_models.pop(provider, None)
         self._save_keys()
+
+    def _get_chat_model(self, provider: str, model: str | None = None):
+        cache_key = f"{provider}:{model or 'default'}"
+        if cache_key in self._chat_models:
+            return self._chat_models[cache_key]
+
+        chat_model = None
+        if provider == "openai" and self._keys.get("openai"):
+            from langchain_openai import ChatOpenAI
+            chat_model = ChatOpenAI(
+                api_key=self._keys["openai"],
+                model=model or "gpt-4o",
+                temperature=0.7,
+                max_tokens=4096,
+            )
+        elif provider == "anthropic" and self._keys.get("anthropic"):
+            from langchain_anthropic import ChatAnthropic
+            chat_model = ChatAnthropic(
+                api_key=self._keys["anthropic"],
+                model=model or "claude-sonnet-4-20250514",
+                temperature=0.7,
+                max_tokens=4096,
+            )
+        elif provider == "ollama" and self._ollama_up:
+            from langchain_community.chat_models import ChatOllama
+            chat_model = ChatOllama(
+                base_url=OLLAMA_BASE,
+                model=model or FALLBACK_OLLAMA_MODEL,
+                temperature=0.7,
+            )
+
+        if chat_model:
+            self._chat_models[cache_key] = chat_model
+        return chat_model
 
     async def check_providers(self):
         try:
@@ -101,6 +139,19 @@ class BYOKRouter:
             return "ollama"
         return "offline"
 
+    def _to_langchain_messages(self, messages: list[dict]) -> list[BaseMessage]:
+        result = []
+        for m in messages:
+            role = m.get("role", "user")
+            content = m.get("content", "")
+            if role == "system":
+                result.append(SystemMessage(content=content))
+            elif role == "assistant":
+                result.append(AIMessage(content=content))
+            else:
+                result.append(HumanMessage(content=content))
+        return result
+
     async def chat(
         self,
         messages: list[dict],
@@ -115,16 +166,26 @@ class BYOKRouter:
 
         provider = provider_override or self._detect_provider(model)
 
-        if provider == "openai" and self._keys.get("openai"):
-            return await self._chat_openai(full_messages, model)
-        if provider == "anthropic" and self._keys.get("anthropic"):
-            return await self._chat_anthropic(full_messages, model)
+        chat_model = self._get_chat_model(provider, model)
+        if chat_model:
+            try:
+                lc_messages = self._to_langchain_messages(full_messages)
+                result = await chat_model.ainvoke(lc_messages)
+                return result.content
+            except Exception as e:
+                log.warning("LangChain %s failed: %s, trying fallback", provider, e)
+
         if provider == "google" and self._keys.get("google"):
-            return await self._chat_google(full_messages, model)
+            try:
+                return await self._chat_google(full_messages, model)
+            except Exception as e:
+                log.warning("Google failed: %s", e)
+
         if provider == "freellm" and self._freellmapi_up:
-            return await self._chat_freellm(full_messages, model)
-        if provider == "ollama" and self._ollama_up:
-            return await self._chat_ollama(full_messages, model)
+            try:
+                return await self._chat_freellm(full_messages, model)
+            except Exception as e:
+                log.warning("FreeLLM failed: %s", e)
 
         return self._offline_response(messages)
 
@@ -142,98 +203,42 @@ class BYOKRouter:
 
         provider = provider_override or self._detect_provider(model)
 
-        try:
-            if provider == "openai" and self._keys.get("openai"):
-                async for chunk in self._stream_openai(full_messages, model):
-                    yield chunk
+        chat_model = self._get_chat_model(provider, model)
+        if chat_model:
+            try:
+                lc_messages = self._to_langchain_messages(full_messages)
+                async for chunk in chat_model.astream(lc_messages):
+                    if chunk.content:
+                        yield chunk.content
                 return
-            if provider == "anthropic" and self._keys.get("anthropic"):
-                async for chunk in self._stream_anthropic(full_messages, model):
-                    yield chunk
-                return
-            if provider == "google" and self._keys.get("google"):
+            except Exception as e:
+                log.warning("LangChain stream %s failed: %s, trying fallback", provider, e)
+
+        if provider == "google" and self._keys.get("google"):
+            try:
                 async for chunk in self._stream_google(full_messages, model):
                     yield chunk
                 return
-            if provider == "freellm" and self._freellmapi_up:
+            except Exception as e:
+                log.warning("Google stream failed: %s", e)
+
+        if provider == "freellm" and self._freellmapi_up:
+            try:
                 async for chunk in self._stream_freellm(full_messages, model):
                     yield chunk
                 return
-            if provider == "ollama" and self._ollama_up:
+            except Exception as e:
+                log.warning("FreeLLM stream failed: %s", e)
+
+        if provider == "ollama" and self._ollama_up:
+            try:
                 async for chunk in self._stream_ollama(full_messages, model):
                     yield chunk
                 return
-        except Exception as e:
-            log.warning("Stream failed for %s: %s", provider, e)
-            yield f"\n\n[Error from {provider}: {e}]"
-            return
+            except Exception as e:
+                log.warning("Ollama stream failed: %s", e)
 
         yield self._offline_response(messages)
-
-    async def _chat_openai(self, messages: list[dict], model: str | None) -> str:
-        from openai import AsyncOpenAI
-        client = AsyncOpenAI(api_key=self._keys["openai"])
-        chosen = model or "gpt-4o"
-        resp = await client.chat.completions.create(
-            model=chosen,
-            messages=[{"role": m["role"], "content": m["content"]} for m in messages],
-            temperature=0.7,
-        )
-        return resp.choices[0].message.content or ""
-
-    async def _stream_openai(self, messages: list[dict], model: str | None) -> AsyncGenerator[str, None]:
-        from openai import AsyncOpenAI
-        client = AsyncOpenAI(api_key=self._keys["openai"])
-        chosen = model or "gpt-4o"
-        stream = await client.chat.completions.create(
-            model=chosen,
-            messages=[{"role": m["role"], "content": m["content"]} for m in messages],
-            temperature=0.7,
-            stream=True,
-        )
-        async for chunk in stream:
-            delta = chunk.choices[0].delta
-            if delta.content:
-                yield delta.content
-
-    async def _chat_anthropic(self, messages: list[dict], model: str | None) -> str:
-        from anthropic import AsyncAnthropic
-        client = AsyncAnthropic(api_key=self._keys["anthropic"])
-        chosen = model or "claude-sonnet-4-20250514"
-        system_msg = ""
-        chat_messages = []
-        for m in messages:
-            if m["role"] == "system":
-                system_msg = m["content"]
-            else:
-                chat_messages.append({"role": m["role"], "content": m["content"]})
-        resp = await client.messages.create(
-            model=chosen,
-            max_tokens=4096,
-            system=system_msg if system_msg else "You are a helpful assistant.",
-            messages=chat_messages,
-        )
-        return resp.content[0].text if resp.content else ""
-
-    async def _stream_anthropic(self, messages: list[dict], model: str | None) -> AsyncGenerator[str, None]:
-        from anthropic import AsyncAnthropic
-        client = AsyncAnthropic(api_key=self._keys["anthropic"])
-        chosen = model or "claude-sonnet-4-20250514"
-        system_msg = ""
-        chat_messages = []
-        for m in messages:
-            if m["role"] == "system":
-                system_msg = m["content"]
-            else:
-                chat_messages.append({"role": m["role"], "content": m["content"]})
-        async with client.messages.stream(
-            model=chosen,
-            max_tokens=4096,
-            system=system_msg if system_msg else "You are a helpful assistant.",
-            messages=chat_messages,
-        ) as stream:
-            async for text in stream.text_stream:
-                yield text
 
     async def _chat_google(self, messages: list[dict], model: str | None) -> str:
         from google import genai
@@ -294,19 +299,6 @@ class BYOKRouter:
                             yield delta["content"]
                     except (json.JSONDecodeError, KeyError, IndexError):
                         continue
-
-    async def _chat_ollama(self, messages: list[dict], model: str | None) -> str:
-        chosen = model or FALLBACK_OLLAMA_MODEL
-        r = await self._client.post(
-            f"{OLLAMA_BASE}/api/chat",
-            json={
-                "model": chosen,
-                "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
-                "stream": False,
-            },
-        )
-        r.raise_for_status()
-        return r.json()["message"]["content"]
 
     async def _stream_ollama(self, messages: list[dict], model: str | None) -> AsyncGenerator[str, None]:
         chosen = model or FALLBACK_OLLAMA_MODEL

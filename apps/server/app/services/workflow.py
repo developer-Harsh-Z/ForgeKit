@@ -1,7 +1,9 @@
 """
 LangGraph-based Agent Workflow Engine
 Pipeline: User → PM (PRD/SRS) → User Approval → Architect → Developer → Tester → Reviewer → DevOps → Complete
-Each agent communicates with the next. User watches progress in real-time.
+
+Each node is a LangGraph node that returns partial state updates.
+The StateGraph + MemorySaver checkpointer manages state transitions and persistence.
 """
 import json
 import logging
@@ -18,8 +20,6 @@ from .files import fm
 
 log = logging.getLogger("forgekit.workflow")
 
-WORKSPACE = Path(__file__).parent.parent.parent / "workspace"
-
 
 class WorkflowPhase(str, Enum):
     IDLE = "idle"
@@ -32,6 +32,10 @@ class WorkflowPhase(str, Enum):
     DEVOPS = "devops"
     COMPLETE = "complete"
     ERROR = "error"
+
+
+def merge_messages(left: list, right: list) -> list:
+    return left + right
 
 
 class WorkflowState(TypedDict):
@@ -52,7 +56,7 @@ class WorkflowState(TypedDict):
     reviewer_issues: list[str]
     devops_output: str
     error: str
-    messages: Annotated[list[dict], lambda x, y: x + y]
+    messages: Annotated[list[dict], merge_messages]
 
 
 PM_SYSTEM_PROMPT = """You are ForgeKit's Product Manager agent. A user wants to build a software product.
@@ -84,14 +88,6 @@ Output your response in this exact format:
 [Any clarifying questions for the user]
 
 Be thorough but concise. Focus on what matters for implementation."""
-
-APPROVAL_SYSTEM_PROMPT = """You are ForgeKit's Product Manager. The user has reviewed your PRD/SRS.
-Analyze their response:
-- If they approve ("yes", "approved", "looks good", "let's build", "go ahead", etc.), output: APPROVED
-- If they request changes, incorporate the changes and output the updated PRD/SRS.
-- If they have questions, answer them and ask for confirmation.
-
-Always be professional and clear about what happens next."""
 
 ARCHITECT_SYSTEM_PROMPT = """You are ForgeKit's System Architect. You receive an approved PRD/SRS.
 
@@ -133,8 +129,6 @@ Output each file using this format:
 ```language:filepath
 full file content here
 ```
-
-Where 'language' is the file extension or language (py, ts, tsx, css, json, yaml, etc.)
 
 IMPORTANT:
 - Write COMPLETE, WORKING code for every single file
@@ -223,6 +217,7 @@ class WorkflowEngine:
     def _build_graph(self) -> StateGraph:
         graph = StateGraph(WorkflowState)
 
+        # Add all workflow nodes
         graph.add_node("pm", self._node_pm)
         graph.add_node("wait_approval", self._node_wait_approval)
         graph.add_node("architect", self._node_architect)
@@ -232,6 +227,7 @@ class WorkflowEngine:
         graph.add_node("devops", self._node_devops)
         graph.add_node("complete", self._node_complete)
 
+        # Define the graph edges using LangGraph's state machine
         graph.set_entry_point("pm")
         graph.add_edge("pm", "wait_approval")
         graph.add_conditional_edges(
@@ -252,7 +248,6 @@ class WorkflowEngine:
             {
                 "pass": "devops",
                 "fail": "developer",
-                "error": END,
             },
         )
         graph.add_edge("devops", "complete")
@@ -268,9 +263,10 @@ class WorkflowEngine:
     def set_session(self, session_id: str):
         self._session_id = session_id
 
-    async def start_workflow(self, user_request: str):
+    async def start_workflow(self, user_request: str) -> dict:
+        """Run PM node via LangGraph graph.ainvoke()."""
         self._current_phase = WorkflowPhase.PM
-        self._state = {
+        initial_state: WorkflowState = {
             "user_request": user_request,
             "phase": WorkflowPhase.PM.value,
             "pm_output": "",
@@ -290,45 +286,37 @@ class WorkflowEngine:
             "error": "",
             "messages": [],
         }
+        self._state = dict(initial_state)
 
         config = {"configurable": {"thread_id": self._session_id or "default"}}
-        try:
-            await self._graph.ainvoke(self._state, config=config)
-        except Exception as e:
-            log.error("Workflow error: %s", e)
-            self._state["error"] = str(e)
-            self._current_phase = WorkflowPhase.ERROR
+        result = await self._graph.ainvoke(initial_state, config=config)
+        self._state = dict(result)
+        self._current_phase = WorkflowPhase(result.get("phase", WorkflowPhase.AWAITING_APPROVAL.value))
+        return self._state
 
-    async def submit_approval(self, approved: bool, feedback: str = ""):
+    async def resume_after_approval(self, approved: bool, feedback: str = "") -> dict:
+        """Run the rest of the pipeline after user approval via ainvoke()."""
         self._state["approval_status"] = "approved" if approved else "changes"
         if not approved and feedback:
             self._state["user_request"] = feedback
 
-    async def continue_after_review(self, pass_review: bool):
-        self._state["reviewer_score"] = 10 if pass_review else 0
+        if approved:
+            config = {"configurable": {"thread_id": self._session_id or "default"}}
+            result = await self._graph.ainvoke(self._state, config=config)
+            self._state = dict(result)
+            self._current_phase = WorkflowPhase(result.get("phase", WorkflowPhase.COMPLETE.value))
+        else:
+            self._current_phase = WorkflowPhase.PM
 
-    async def run_from_current_phase(self):
-        config = {"configurable": {"thread_id": self._session_id or "default"}}
-        phase = self._current_phase
+        return self._state
 
-        if phase == WorkflowPhase.PM:
-            await self._node_pm(self._state)
-        elif phase == WorkflowPhase.ARCHITECT:
-            await self._node_architect(self._state)
-        elif phase == WorkflowPhase.DEVELOPER:
-            await self._node_developer(self._state)
-        elif phase == WorkflowPhase.TESTER:
-            await self._node_tester(self._state)
-        elif phase == WorkflowPhase.REVIEWER:
-            await self._node_reviewer(self._state)
-        elif phase == WorkflowPhase.DEVOPS:
-            await self._node_devops(self._state)
+    # -------------------------------------------------------------------------
+    # LangGraph nodes — each returns a partial state dict (LangGraph merges it)
+    # -------------------------------------------------------------------------
 
     async def _node_pm(self, state: WorkflowState) -> dict:
         self._current_phase = WorkflowPhase.PM
-        messages = [
-            {"role": "user", "content": state["user_request"]}
-        ]
+        messages = [{"role": "user", "content": state["user_request"]}]
         if state.get("pm_output"):
             messages.append({"role": "assistant", "content": state["pm_output"]})
             messages.append({"role": "user", "content": "Please incorporate my feedback and provide the updated PRD/SRS."})
@@ -362,20 +350,13 @@ class WorkflowEngine:
 
     async def _node_architect(self, state: WorkflowState) -> dict:
         self._current_phase = WorkflowPhase.ARCHITECT
-        prd = state.get("pm_prd", "")
-        srs = state.get("pm_srs", "")
-        request = state.get("user_request", "")
-        context = f"User Request:\n{request}\n\nPRD:\n{prd}\n\nSRS:\n{srs}"
+        context = f"User Request:\n{state.get('user_request', '')}\n\nPRD:\n{state.get('pm_prd', '')}\n\nSRS:\n{state.get('pm_srs', '')}"
 
         full_response = ""
-        async for chunk in llm.chat_stream(
-            [{"role": "user", "content": context}],
-            system_prompt=ARCHITECT_SYSTEM_PROMPT,
-        ):
+        async for chunk in llm.chat_stream([{"role": "user", "content": context}], system_prompt=ARCHITECT_SYSTEM_PROMPT):
             full_response += chunk
 
         plan = self._parse_json_plan(full_response)
-
         return {
             "architect_output": full_response,
             "architect_plan": plan,
@@ -386,17 +367,13 @@ class WorkflowEngine:
     async def _node_developer(self, state: WorkflowState) -> dict:
         self._current_phase = WorkflowPhase.DEVELOPER
         plan = state.get("architect_plan", {})
-        architect_output = state.get("architect_output", "")
-        context = f"Architecture Plan:\n{json.dumps(plan, indent=2) if plan else architect_output}"
+        context = f"Architecture Plan:\n{json.dumps(plan, indent=2) if plan else state.get('architect_output', '')}"
 
         if state.get("reviewer_issues"):
             context += f"\n\nCode Review Issues to Fix:\n" + "\n".join(state["reviewer_issues"])
 
         full_response = ""
-        async for chunk in llm.chat_stream(
-            [{"role": "user", "content": context}],
-            system_prompt=DEVELOPER_SYSTEM_PROMPT,
-        ):
+        async for chunk in llm.chat_stream([{"role": "user", "content": context}], system_prompt=DEVELOPER_SYSTEM_PROMPT):
             full_response += chunk
 
         file_ops = self._extract_code_blocks(full_response)
@@ -419,10 +396,7 @@ class WorkflowEngine:
         context = f"Files written:\n{file_list}\n\nDeveloper output:\n{state.get('developer_output', '')[:2000]}"
 
         full_response = ""
-        async for chunk in llm.chat_stream(
-            [{"role": "user", "content": context}],
-            system_prompt=TESTER_SYSTEM_PROMPT,
-        ):
+        async for chunk in llm.chat_stream([{"role": "user", "content": context}], system_prompt=TESTER_SYSTEM_PROMPT):
             full_response += chunk
 
         test_files = self._extract_code_blocks(full_response)
@@ -444,35 +418,23 @@ class WorkflowEngine:
         )
 
         full_response = ""
-        async for chunk in llm.chat_stream(
-            [{"role": "user", "content": context}],
-            system_prompt=REVIEWER_SYSTEM_PROMPT,
-        ):
+        async for chunk in llm.chat_stream([{"role": "user", "content": context}], system_prompt=REVIEWER_SYSTEM_PROMPT):
             full_response += chunk
 
         score = self._extract_score(full_response)
         issues = self._extract_issues(full_response)
 
-        if score >= 7:
-            self._current_phase = WorkflowPhase.DEVOPS
-            next_phase = WorkflowPhase.DEVOPS.value
-        else:
-            self._current_phase = WorkflowPhase.DEVELOPER
-            next_phase = WorkflowPhase.DEVELOPER.value
-
         return {
             "reviewer_output": full_response,
             "reviewer_score": score,
             "reviewer_issues": issues,
-            "phase": next_phase,
+            "phase": WorkflowPhase.DEVOPS.value if score >= 7 else WorkflowPhase.DEVELOPER.value,
             "messages": [{"role": "reviewer", "content": full_response}],
         }
 
-    def _route_after_review(self, state: WorkflowState) -> Literal["pass", "fail", "error"]:
+    def _route_after_review(self, state: WorkflowState) -> Literal["pass", "fail"]:
         score = state.get("reviewer_score", 0)
-        if score >= 7:
-            return "pass"
-        return "fail"
+        return "pass" if score >= 7 else "fail"
 
     async def _node_devops(self, state: WorkflowState) -> dict:
         self._current_phase = WorkflowPhase.DEVOPS
@@ -482,10 +444,7 @@ class WorkflowEngine:
         )
 
         full_response = ""
-        async for chunk in llm.chat_stream(
-            [{"role": "user", "content": context}],
-            system_prompt=DEVOPS_SYSTEM_PROMPT,
-        ):
+        async for chunk in llm.chat_stream([{"role": "user", "content": context}], system_prompt=DEVOPS_SYSTEM_PROMPT):
             full_response += chunk
 
         config_files = self._extract_code_blocks(full_response)
@@ -501,6 +460,10 @@ class WorkflowEngine:
     async def _node_complete(self, state: WorkflowState) -> dict:
         self._current_phase = WorkflowPhase.COMPLETE
         return {"phase": WorkflowPhase.COMPLETE.value}
+
+    # -------------------------------------------------------------------------
+    # Helpers
+    # -------------------------------------------------------------------------
 
     def _extract_section(self, text: str, section: str) -> str:
         marker = f"## {section}"
@@ -594,10 +557,10 @@ class WorkflowEngine:
             "phase": self._current_phase.value,
             "pm_output": self._state.get("pm_output", ""),
             "architect_output": self._state.get("architect_output", ""),
-            "developer_output": self._state.get("developer_output", "")[:500] + "..." if self._state.get("developer_output") else "",
-            "tester_output": self._state.get("tester_output", "")[:500] + "..." if self._state.get("tester_output") else "",
-            "reviewer_output": self._state.get("reviewer_output", "")[:500] + "..." if self._state.get("reviewer_output") else "",
-            "devops_output": self._state.get("devops_output", "")[:500] + "..." if self._state.get("devops_output") else "",
+            "developer_output": (self._state.get("developer_output", "")[:500] + "...") if self._state.get("developer_output") else "",
+            "tester_output": (self._state.get("tester_output", "")[:500] + "...") if self._state.get("tester_output") else "",
+            "reviewer_output": (self._state.get("reviewer_output", "")[:500] + "...") if self._state.get("reviewer_output") else "",
+            "devops_output": (self._state.get("devops_output", "")[:500] + "...") if self._state.get("devops_output") else "",
             "files_written": self._state.get("files_written", []),
             "reviewer_score": self._state.get("reviewer_score", 0),
             "reviewer_issues": self._state.get("reviewer_issues", []),
